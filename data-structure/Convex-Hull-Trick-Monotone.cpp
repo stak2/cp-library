@@ -70,7 +70,7 @@ struct ConvexHullTrickMonotone{
 
     // x: decreasing
     T query_monotone_dec(const T x) {
-        while (dq.size() >= 2 and dq[dq.size() - 2](x) >= dq[dq.size() - 1](x))
+        while (dq.size() >= 2 and dq[dq.size() - 2](x) <= dq[dq.size() - 1](x))
             dq.pop_back();
         if constexpr (minimize) return dq.back()(x);
         else return -dq.back()(x);
