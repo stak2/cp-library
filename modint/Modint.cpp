@@ -1,118 +1,163 @@
-template <uint32_t mod>
-struct LazyMontgomeryModInt {
-    using mint = LazyMontgomeryModInt;
-    using i32 = int32_t;
-    using u32 = uint32_t;
-    using u64 = uint64_t;
+#pragma once
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <cassert>
+#include <cstdint>
+#include <istream>
+#include <ostream>
+#include <utility>
+#include <vector>
 
-    static constexpr u32 get_r() {
-        u32 ret = mod;
-        for (i32 i = 0; i < 4; ++i) ret *= 2 - mod * ret;
-        return ret;
+using u32 = std::uint32_t;
+using u64 = std::uint64_t;
+
+namespace modint_impl {
+// floor(2^64 / m), or one less for powers of two.
+// For 0 <= z < 2^64 the estimated quotient is at most one too small.
+struct barrett {
+    u32 m;
+    u64 im;
+    constexpr barrett(u32 mod) : m(mod), im(~u64(0) / m) {}
+    constexpr u32 encode(u32 x) const { return x; }
+    constexpr u32 decode(u32 x) const { return x; }
+    constexpr u32 mul(u32 x, u32 y) const {
+        u64 z = u64(x) * y;
+        u64 q = (__uint128_t(z) * im) >> 64;
+        return u32(z - q * m);
     }
-
-    static constexpr u32 r = get_r();
-    static constexpr u32 n2 = -u64(mod) % mod;
-    static_assert(mod < (1 << 30), "invalid, mod >= 2 ^ 30");
-    static_assert((mod & 1) == 1, "invalid, mod % 2 == 0");
-    static_assert(r * mod == 1, "this code has bugs.");
-
-    u32 a;
-
-    constexpr LazyMontgomeryModInt() : a(0) {}
-    constexpr LazyMontgomeryModInt(const int64_t &b)
-    : a(reduce(u64(b % mod + mod) * n2)){};
-
-    static constexpr u32 reduce(const u64 &b) {
-        return (b + u64(u32(b) * u32(-r)) * mod) >> 32;
-    }
-
-    constexpr mint &operator+=(const mint &b) {
-        if (i32(a += b.a - 2 * mod) < 0) a += 2 * mod;
-        return *this;
-    }
-
-    constexpr mint &operator-=(const mint &b) {
-        if (i32(a -= b.a) < 0) a += 2 * mod;
-        return *this;
-    }
-
-    constexpr mint &operator*=(const mint &b) {
-        a = reduce(u64(a) * b.a);
-        return *this;
-    }
-
-    constexpr mint &operator/=(const mint &b) {
-        *this *= b.inverse();
-        return *this;
-    }
-
-    constexpr mint operator+(const mint &b) const { return mint(*this) += b; }
-    constexpr mint operator-(const mint &b) const { return mint(*this) -= b; }
-    constexpr mint operator*(const mint &b) const { return mint(*this) *= b; }
-    constexpr mint operator/(const mint &b) const { return mint(*this) /= b; }
-    constexpr bool operator==(const mint &b) const {
-        return (a >= mod ? a - mod : a) == (b.a >= mod ? b.a - mod : b.a);
-    }
-    constexpr bool operator!=(const mint &b) const {
-        return (a >= mod ? a - mod : a) != (b.a >= mod ? b.a - mod : b.a);
-    }
-    constexpr mint operator-() const { return mint() - mint(*this); }
-    constexpr mint operator+() const { return mint(*this); }
-
-    constexpr mint pow(u64 n) const {
-        mint ret(1), mul(*this);
-        while (n > 0) {
-            if (n & 1) ret *= mul;
-            mul *= mul;
-            n >>= 1;
-        }
-        return ret;
-    }
-
-    constexpr mint inverse() const {
-        int x = get(), y = mod, u = 1, v = 0, t = 0, tmp = 0;
-        while (y > 0) {
-            t = x / y;
-            x -= t * y, u -= t * v;
-            tmp = x, x = y, y = tmp;
-            tmp = u, u = v, v = tmp;
-        }
-        return mint{u};
-    }
-
-    friend ostream &operator<<(ostream &os, const mint &b) {
-        return os << b.get();
-    }
-
-    friend istream &operator>>(istream &is, mint &b) {
-        int64_t t;
-        is >> t;
-        b = LazyMontgomeryModInt<mod>(t);
-        return (is);
-    }
-
-    constexpr u32 get() const {
-        u32 ret = reduce(a);
-        return ret >= mod ? ret - mod : ret;
-    }
-
-    static constexpr u32 get_mod() { return mod; }
 };
 
-#ifdef FAST_IO
-    template <uint32_t mod>
-    void input(LazyMontgomeryModInt<mod> &x) {
-        int64_t t; fastio::in(t);
-        x = LazyMontgomeryModInt<mod> (t);
-    }
-    template <uint32_t mod>
-    void output(const LazyMontgomeryModInt<mod> &x) {
-        fastio::output(x.get());
-    }
-#endif
+template<u32 M>
+struct montgomery {
+    static constexpr u32 m = M;
+    static constexpr u32 neg_inv = [] {
+        u32 x = 1;
+        for (int i = 0; i < 5; ++i) x *= 2 - m * x;
+        return -x;
+    }();
+    static constexpr u32 r2 = -u64(m) % m;
 
-const int mod = 998244353;
-//const int mod = 1000000007;
-using mint = LazyMontgomeryModInt<mod>;
+    // z < 4m^2 < 2^32 m, so the sum fits in 64 bits and REDC(z) < 2m.
+    static constexpr u32 reduce(u64 z) {
+        u32 q = u32(z) * neg_inv;
+        return u32((z + u64(q) * m) >> 32);
+    }
+    static constexpr u32 mul(u32 x, u32 y) { return reduce(u64(x) * y); }
+    static constexpr u32 encode(u32 x) { return mul(x, r2); }
+    static constexpr u32 decode(u32 x) { return reduce(x); }
+};
+
+template<u32 M>
+struct fixed_barrett {
+    static constexpr bool is_dynamic = false;
+    static constexpr barrett op{M};
+};
+template<u32 M>
+struct fixed_montgomery {
+    static constexpr bool is_dynamic = false;
+    static constexpr montgomery<M> op{};
+};
+template<int Id>
+struct runtime_barrett {
+    static constexpr bool is_dynamic = true;
+    static inline barrett op{998244353};
+    static void set_mod(int m) {
+        assert(1 <= m && m < (1 << 30));
+        op = barrett(m);
+    }
+};
+} // namespace detail
+
+// 1 <= m < 2^30. Montgomery also requires odd m.
+// After set_mod(), discard all values constructed under the old modulus.
+template<class Policy>
+class basic_modint : private Policy {
+    using mint = basic_modint;
+    using Policy::op;
+    u32 x = 0; // [0, 2m), possibly in Montgomery form
+
+    constexpr u32 normalized() const {
+        return x >= op.m ? x - op.m : x;
+    }
+
+public:
+    using Policy::is_dynamic;
+    static constexpr int mod() { return int(op.m); }
+    static void set_mod(int m) { Policy::set_mod(m); }
+    constexpr basic_modint() = default;
+    template<class T>
+    constexpr basic_modint(T v) {
+        auto r = v % static_cast<long long>(mod());
+        if (r < 0) r += mod();
+        x = op.encode(u32(r));
+    }
+    // Precondition: 0 <= v < mod(). v is in ordinary representation.
+    static constexpr mint raw(int v) {
+        mint a;
+        a.x = op.encode(v);
+        return a;
+    }
+    constexpr int val() const {
+        u32 v = op.decode(x);
+        return int(v >= op.m ? v - op.m : v);
+    }
+    constexpr mint& operator+=(mint b) {
+        x += b.x;
+        if (x >= 2 * op.m) x -= 2 * op.m;
+        return *this;
+    }
+    constexpr mint& operator-=(mint b) {
+        x -= b.x;
+        if (x >= 2 * op.m) x += 2 * op.m;
+        return *this;
+    }
+    constexpr mint& operator*=(mint b) { x = op.mul(x, b.x); return *this; }
+    constexpr mint& operator/=(mint b) { return *this *= b.inv(); }
+    constexpr mint operator+() const { return *this; }
+    constexpr mint operator-() const { return mint{} - *this; }
+    constexpr mint& operator++() { return *this += 1; }
+    constexpr mint& operator--() { return *this -= 1; }
+    constexpr mint operator++(int) { auto a = *this; ++*this; return a; }
+    constexpr mint operator--(int) { auto a = *this; --*this; return a; }
+    friend constexpr mint operator+(mint a, mint b) { return a += b; }
+    friend constexpr mint operator-(mint a, mint b) { return a -= b; }
+    friend constexpr mint operator*(mint a, mint b) { return a *= b; }
+    friend constexpr mint operator/(mint a, mint b) { return a /= b; }
+    friend constexpr bool operator==(mint a, mint b) {
+        return a.normalized() == b.normalized();
+    }
+    friend std::ostream& operator<<(std::ostream& os, const mint& a) {
+        return os << a.val();
+    }
+    friend std::istream& operator>>(std::istream& is, mint& a) {
+        long long v;
+        if (is >> v) a = v;
+        return is;
+    }
+    constexpr mint pow(long long n) const {
+        assert(n >= 0);
+        mint a = *this, r = 1;
+        for (; n; n >>= 1, a *= a)
+            if (n & 1) r *= a;
+        return r;
+    }
+    constexpr mint inv() const {
+        long long a = val(), b = mod(), x0 = 1, x1 = 0;
+        while (b) {
+            long long q = a / b;
+            a = std::exchange(b, a - q * b);
+            x0 = std::exchange(x1, x0 - q * x1);
+        }
+        assert(a == 1);
+        return x0;
+    }
+};
+
+template<int M> using static_modint = basic_modint<modint_impl::fixed_barrett<M>>;
+template<int M> using montgomery_modint = basic_modint<modint_impl::fixed_montgomery<M>>;
+template<int Id = -1> using dynamic_modint = basic_modint<modint_impl::runtime_barrett<Id>>;
+using modint = dynamic_modint<>;
+using modint998244353 = static_modint<998244353>;
+using modint1000000007 = static_modint<1000000007>;
 

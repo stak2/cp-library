@@ -16,13 +16,13 @@ vector<mint> sample_point_shift(const vector<mint> &f, mint c, int m) {
         ff *= c - i;
     }
     reverse(a.begin(), a.end());
-    a = atcoder::convolution(a, b);
+    a = convolution(a, b);
     a.resize(n);
     reverse(a.begin(), a.end());
     for (int i = 0; i < n; i++) a[i] *= bc.finv(i);
     b.resize(m);
     for (int i = 0; i < m; i++) b[i] = bc.finv(i);
-    a = atcoder::convolution(a, b);
+    a = convolution(a, b);
     for (int i = 0; i < m; i++) b[i] = a[i] * bc.fact(i);
     return b;
 }
