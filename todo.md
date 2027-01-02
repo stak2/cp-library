@@ -1,4 +1,3 @@
-- Stern-Brocot Tree
 - Arbitrary-Mod Binomial Coefficient
 
 - poly, fps
