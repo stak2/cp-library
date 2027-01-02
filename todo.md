@@ -1,3 +1,4 @@
+- monoid bsgs
 - poly, fps
     - 部分分数分解
     - typical divide-and-conquer
